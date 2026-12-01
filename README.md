@@ -33,8 +33,23 @@ A major focus of my current work is understanding how **retrieval, feature repre
 | **AnyVisLoc** | UAV visual localization under low-altitude multi-view observation | Reproduced |
 | **UniGeoRS / CAME** | Unified tri-view geo-localization and cross-view matching enhancement | Studied |
 | **GAGeo** | Geometry-aware cross-view geo-localization | Reproduction in progress |
+| **[MMLANDMARKS](https://arxiv.org/abs/2512.17492v2)** | Multimodal Cross-View Geospatial Understanding | Full paper reading completed; reproduction not started |
 | **Wrivinder** | SfM + 3DGS based ground-to-satellite geo-localization | Studied |
 | **PiLoT** | Neural pixel-to-3D registration for UAV geo-localization | Studied |
+
+#### MMLANDMARKS Reading Checkpoint
+
+MMLANDMARKS studies instance-level geospatial understanding across four modalities: **Ground**, **Satellite**, **Text**, and **GPS Coordinate**. Its MMCLIP baseline maps them into a unified feature space using **All-to-All Contrastive Learning**.
+
+- Full paper reading: completed.
+- Main formulas and model architecture analysis: completed.
+- Main experiments and ablation analysis: completed.
+- Initial potential research questions: completed.
+- Independent reproduction: not started.
+- Mechanism validation experiments: not started.
+- Limitation 2: not determined.
+- New method design: not started.
+- Detailed Chinese reading notes: [`papers/mmlandmarks.md`](papers/mmlandmarks.md).
 
 ### Feature Matching & 3D Vision
 
