@@ -1,0 +1,368 @@
+# MMLandmarks / MMCLIP Baseline Reproduction
+
+## 1. Status and evidence boundary
+
+**Decision: CONDITIONAL GO for NSCC baseline verification.**
+
+The official paper, project page, dataset archive, data-tool repository, PyTorch code, and one released checkpoint are public. The training and evaluation path is sufficiently complete to begin environment and baseline verification on NSCC, but the paper results have **not** been reproduced locally or on NSCC.
+
+Evidence labels used here:
+
+- **Source-confirmed:** verified in the pinned official repositories or official archive.
+- **Locally checked:** syntax/static checks run on the local Mac without data, weights, or pretrained models.
+- **NSCC required:** needs the real dataset, checkpoint, Hugging Face model cache, or GPU.
+- **Unconfirmed:** the public release does not provide enough evidence.
+
+No official source code is vendored here. The scripts clone fixed revisions into an external directory, which avoids nested Git repositories and keeps large resources outside this research repository.
+
+## 2. Official resources and pinned identity
+
+| Resource | Location | Pinned identity / license | Audit result |
+| --- | --- | --- | --- |
+| Paper | <https://arxiv.org/abs/2512.17492v2> | arXiv v2, 2026-04-28; paper page is CC BY-SA 4.0 | Source-confirmed |
+| Project page | <https://mmlandmarks.compute.dtu.dk/> | CVPR 2026 project page | Source-confirmed |
+| Training/evaluation code | <https://github.com/Oshkr/mml-codebase> | `9c167ac4d2daf977cb2f0b38870071c62d1aa939`; MIT | Source-confirmed |
+| Dataset guide/tools | <https://github.com/Oshkr/mmlandmarks> | `25c3ba99f7507942b563338b615560591c354d0d`; no repository-level software license file found | Source-confirmed; do not redistribute its script here |
+| Dataset archive | <https://archive.compute.dtu.dk/files/public/projects/MMLandmarks/> | annotations: CC BY-SA 4.0; image licenses vary; NAIP public domain with requested acknowledgement | Source-confirmed |
+| Released checkpoint | official archive `pretrained_model/125849_.../weights_best.pth` | 3.2 GB; no official checksum published | Available, identity verification incomplete |
+
+Official citation:
+
+```bibtex
+@InProceedings{Kristoffersen_2026_MMLandmarks,
+  author    = {Oskar Kristoffersen and Alba Reinders and Morten R. Hannemose and Anders Bjorholm Dahl and Dim P. Papadopoulos},
+  title     = {MMLandmarks: a Cross-View Instance-Level Benchmark for Geo-Spatial Understanding},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  month     = {June},
+  year      = {2026},
+}
+```
+
+## 3. Official code audit
+
+| Component | Official location | Status and boundary |
+| --- | --- | --- |
+| Training entry | `train.py` | Present; saves `train.log` and `weights_best.pth` selected by validation loss |
+| Cross-view evaluation | `evaluate_retrieval.py` | Present for G2S and S2G; saves aggregate JSON and per-query CSV |
+| Geolocalization evaluation | `evaluate_geolocalization.py` | Present for G2C and S2C; saves metrics and predictions |
+| Text evaluation | `evaluate_text.py` | Present for T2G, T2S, and T2C |
+| Dataset/DataLoader | `mmlandmarks/data/` | Train, query, index, text collators, and transforms are present |
+| Model | `mmlandmarks/models/mml_clip.py` | Frozen CLIP image/text encoders, modality projectors, GPS encoder, and learnable temperature are present |
+| Projection heads | `MmlCLIP._make_projector` | Two Linear layers with ReLU for G, S, and T; GPS encoder directly emits 512 dimensions |
+| Complete loss | `FullyContrastiveLoss` | Symmetric InfoNCE over every available modality pair |
+| Ground-centric loss | `ImageBindLoss` | Symmetric InfoNCE between output index 0 and each other available modality |
+| Metrics | `mmlandmarks/metrics.py`, `geoutils.py` | R@1/5/10, medR, mAP@1k, and Haversine threshold accuracy are present |
+
+The requested combinations are representable with the public `modalities` argument:
+
+- G+S: `GS`
+- G+S+T: `GST`
+- G+S+C: `GSC`
+- G+S+T+C: `GSTC`
+
+The objectives are selected with:
+
+- All-to-All: `loss: complete`
+- Ground-centric: `loss: imagebind`
+
+Important source-level caveats:
+
+1. `MMLDataset` always opens ground, satellite, text, and coordinate records before inactive tensors are discarded in `train.py`. A nominal `GS` run therefore still needs the text metadata/files and GPS metadata. This is source-confirmed behavior, not a paper requirement.
+   For `GS`/`GSC`, the required `text_sampling` argument is operationally irrelevant to the Loss, but `random` text sampling consumes Python RNG state inside each worker. Without the original run manifest, the exact inactive-text setting and its possible effect on later image sampling cannot be recovered.
+2. `ImageBindLoss` assumes the first non-`None` feature is Ground. The intended Table 6 configurations include Ground, so the audited use is compatible; arbitrary combinations without Ground are unsafe.
+3. The official `requirements.txt` imports `yaml` in code but omits `PyYAML`. Install [`requirements-compat.txt`](requirements-compat.txt).
+4. Dependency versions are broad lower bounds rather than a lock file. Exact Python, PyTorch, CUDA, Transformers, and Albumentations compatibility remains an NSCC check.
+5. `train.py` calls CUDA peak-memory APIs unconditionally in the training loop. Static/code checks work locally, but official training should be treated as GPU-oriented until tested.
+6. The GPS encoder has a `pretrained_path` option, but the default `MmlCLIP` construction does not pass a GeoCLIP checkpoint. The released MMCLIP checkpoint contains the learned state; the exact initialization used for every paper run is not independently recoverable from a run manifest.
+
+## 4. Table 6 protocol mapping
+
+The paper reports mAP@1k for Satellite→Ground and Ground→Satellite. The following four rows were rechecked against arXiv v2 Table 6:
+
+| Configuration | S→G mAP@1k | G→S mAP@1k | Local template |
+| --- | ---: | ---: | --- |
+| G+S, complete, random satellite, full ground | 17.59 | 25.59 | [`table6_gs.yaml`](configs/table6_gs.yaml) |
+| G+S+T, random text/satellite, complete, full ground | 17.29 | 26.16 | [`table6_gst_random.yaml`](configs/table6_gst_random.yaml) |
+| G+S+C, complete, random satellite, full ground | 16.19 | 22.96 | [`table6_gsc.yaml`](configs/table6_gsc.yaml) |
+| G+S+T+C, random text/satellite, complete, full ground | 16.93 | 24.94 | [`table6_gstc_random.yaml`](configs/table6_gstc_random.yaml) |
+
+The templates combine paper-stated row switches with public-code defaults (`n_val=1024`, `dataset_seed=42`, `seed=1`, 20 epochs, batch 512, LR `1e-4`, weight decay `5e-4`). They are **reconstruction templates**, not recovered immutable configs from the original runs. The public release provides no per-row checkpoint, log, environment lock, repeated-seed result, or config snapshot for Table 6.
+
+The released checkpoint is documented as `GSTC + first text + random satellite + full ground + complete loss`. Its official README reports S→G mAP 16.86 and G→S mAP 24.88, while the matching paper Table 6 row reports 17.39 and 25.05. Treat the checkpoint as an official released run, not as a bit-exact checkpoint for that paper row.
+
+## 5. Repository contents
+
+```text
+reproductions/mmlandmarks/
+├── README.md
+├── env.example
+├── requirements-compat.txt
+├── configs/
+│   ├── released_checkpoint_gstc_first.yaml
+│   ├── table6_gs.yaml
+│   ├── table6_gsc.yaml
+│   ├── table6_gst_random.yaml
+│   ├── table6_gstc_ground_centric.yaml
+│   └── table6_gstc_random.yaml
+└── scripts/
+    ├── check_dataset_layout.py
+    ├── download_checkpoint.sh
+    ├── download_dataset.sh
+    ├── download_metadata.sh
+    ├── fetch_official_sources.sh
+    ├── run_eval.sh
+    ├── run_train.sh
+    ├── smoke_dataloader.py
+    ├── smoke_model_forward.py
+    └── verify_official_source.py
+```
+
+## 6. External paths and storage policy
+
+Set all large paths outside the Git checkout:
+
+```bash
+export RESEARCH_ROOT=/external/path/cross-view-geolocalization-research
+export OFFICIAL_ROOT=/external/path/mmlandmarks-official
+export OFFICIAL_CODE_ROOT="$OFFICIAL_ROOT/mml-codebase"
+export OFFICIAL_DATA_REPO="$OFFICIAL_ROOT/mmlandmarks"
+export DATA_ROOT=/external/path/MMLandmarks
+export CHECKPOINT_ROOT=/external/path/mmlandmarks-checkpoints
+export CACHE_ROOT=/external/path/huggingface-cache
+export OUTPUT_ROOT=/external/path/mmlandmarks-outputs
+```
+
+The public archive is large. From the official shard description, the compressed image/text archives are roughly 450 GB in total before allowing for extraction overhead, caches, checkpoints, and results. Confirm NSCC quota and scratch policy first; reserve substantially more than the compressed total. The released checkpoint alone is 3.2 GB. Do not place any of these resources inside this repository.
+
+## 7. NSCC environment preparation
+
+In a new VS Code SSH window, obtain this research branch first.
+
+Fresh checkout:
+
+```bash
+git clone https://github.com/WENYU-003/cross-view-geolocalization-research.git
+cd cross-view-geolocalization-research
+git switch --track origin/research/mmlandmarks-baseline-reproduction
+git status --short --branch
+```
+
+Existing clean checkout:
+
+```bash
+cd /path/to/cross-view-geolocalization-research
+git fetch --prune origin
+git switch research/mmlandmarks-baseline-reproduction 2>/dev/null || \
+  git switch --track origin/research/mmlandmarks-baseline-reproduction
+git pull --ff-only origin research/mmlandmarks-baseline-reproduction
+git status --short --branch
+```
+
+First inspect the active server instead of assuming a scheduler, module name, CUDA version, or GPU:
+
+```bash
+nvidia-smi
+python --version
+df -h
+quota -s 2>/dev/null || true
+```
+
+Create an isolated Python 3.10 or 3.11 environment using the environment manager actually available on NSCC. Install a PyTorch/torchvision build compatible with the reported driver and CUDA runtime first. Then install the pinned official package:
+
+```bash
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/fetch_official_sources.sh"
+
+python -m pip install --upgrade pip
+python -m pip install -r "$OFFICIAL_CODE_ROOT/requirements.txt"
+python -m pip install -e "$OFFICIAL_CODE_ROOT" --no-deps
+python -m pip install -r "$RESEARCH_ROOT/reproductions/mmlandmarks/requirements-compat.txt"
+```
+
+Do not copy a CUDA-specific PyTorch command from another server. Record the final output of:
+
+```bash
+python -m pip freeze
+python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
+```
+
+## 8. Data and checkpoint preparation
+
+Metadata first:
+
+```bash
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_metadata.sh"
+python "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/check_dataset_layout.py" \
+  --data-root "$DATA_ROOT"
+```
+
+The metadata-only check validates public CSV row and expanded-item counts. It does not prove image availability.
+
+Download image/text shards only after storage is confirmed. The wrapper calls the pinned official downloader and keeps the destination external:
+
+```bash
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_dataset.sh" train
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_dataset.sh" query
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_dataset.sh" index
+
+python "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/check_dataset_layout.py" \
+  --data-root "$DATA_ROOT" \
+  --verify-files
+```
+
+The official TAR shards have MD5 files and the official downloader verifies each shard before extraction. Metadata CSVs and the released checkpoint do not have author-published checksums in the inspected archive.
+
+Checkpoint:
+
+```bash
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_checkpoint.sh"
+```
+
+The script records a local SHA-256 after transfer. That hash is useful for repeat transfers within this project, but it is not an author-verified checksum.
+
+## 9. Smoke tests
+
+### 9.1 Static source and configuration audit
+
+```bash
+python "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/verify_official_source.py" \
+  --code-root "$OFFICIAL_CODE_ROOT" \
+  --data-repo "$OFFICIAL_DATA_REPO" \
+  --config-dir "$RESEARCH_ROOT/reproductions/mmlandmarks/configs"
+```
+
+### 9.2 Dataset loading precondition
+
+Run the metadata check, then the full `--verify-files` check. Only after both pass should an official DataLoader be started.
+
+Load exactly one small batch through the official `MMLDataset`, transforms, tokenizer, and collator:
+
+```bash
+python "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/smoke_dataloader.py" \
+  --official-code-root "$OFFICIAL_CODE_ROOT" \
+  --data-root "$DATA_ROOT" \
+  --cache-root "$CACHE_ROOT" \
+  --batch-size 2 \
+  --num-workers 0
+```
+
+This is a loading/shape test only. It does not train or evaluate a model.
+
+### 9.3 Model initialization and synthetic forward
+
+This downloads/caches the official CLIP backbone and therefore belongs on NSCC, not the local Mac:
+
+```bash
+python "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/smoke_model_forward.py" \
+  --official-code-root "$OFFICIAL_CODE_ROOT" \
+  --cache-root "$CACHE_ROOT" \
+  --device cuda \
+  --batch-size 2
+```
+
+After downloading the released checkpoint, repeat with:
+
+```bash
+python "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/smoke_model_forward.py" \
+  --official-code-root "$OFFICIAL_CODE_ROOT" \
+  --cache-root "$CACHE_ROOT" \
+  --checkpoint "$CHECKPOINT_ROOT/125849_GSTC_textfirst_losscomplete_bs512_lr0.0001_ep20/weights_best.pth" \
+  --device cuda \
+  --batch-size 2
+```
+
+The required success conditions are finite `[B, 512]` outputs for G/S/T/C, finite complete and Ground-centric losses, and no checkpoint missing/unexpected keys.
+
+## 10. Official checkpoint evaluation
+
+Use a small scheduler allocation only after recording the real NSCC GPU and memory. No scheduler template is committed because the active NSCC scheduler/queue has not been verified.
+
+```bash
+export CHECKPOINT_RUN_ID=125849_GSTC_textfirst_losscomplete_bs512_lr0.0001_ep20
+
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/run_eval.sh" \
+  G2S "$CHECKPOINT_RUN_ID"
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/run_eval.sh" \
+  S2G "$CHECKPOINT_RUN_ID"
+```
+
+Start with a conservative evaluation batch size if GPU memory is unknown:
+
+```bash
+export BATCH_SIZE=8
+```
+
+Evaluation writes aggregate JSON plus per-query retrieval/prediction CSVs beneath `OUTPUT_ROOT/<direction>/`. Preserve command, environment, checkpoint local SHA-256, sample counts, logs, and outputs together.
+
+## 11. Baseline training commands
+
+The first scientific comparison is G+S versus G+S+C. Do not begin full training until the released-checkpoint evaluation has passed.
+
+```bash
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/run_train.sh" \
+  "$RESEARCH_ROOT/reproductions/mmlandmarks/configs/table6_gs.yaml"
+
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/run_train.sh" \
+  "$RESEARCH_ROOT/reproductions/mmlandmarks/configs/table6_gsc.yaml"
+```
+
+The preserved secondary controls are:
+
+```bash
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/run_train.sh" \
+  "$RESEARCH_ROOT/reproductions/mmlandmarks/configs/table6_gst_random.yaml"
+
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/run_train.sh" \
+  "$RESEARCH_ROOT/reproductions/mmlandmarks/configs/table6_gstc_random.yaml"
+```
+
+The paper used one NVIDIA H100 and batch size 512. The available NSCC GPU model/memory is unknown. A reduced batch size changes optimization and is not a protocol-equivalent reproduction unless gradient accumulation or another controlled equivalence is established and documented. Do not silently change it.
+
+## 12. Confirmed, locally tested, and pending
+
+### Source-confirmed
+
+- public model, Dataset/DataLoader, transforms, projection heads, losses, training and three evaluation entry points;
+- G/S/T/C selection and complete/Ground-centric objectives;
+- dataset split metadata, downloadable shards, per-shard MD5 files, and licenses;
+- one downloadable official checkpoint and its stated configuration;
+- Table 6 values and row switches listed above.
+
+### Locally checked
+
+- pinned Git commit identities and clean official checkouts;
+- Python syntax compilation for the official code;
+- shell syntax for the official downloader and our wrappers;
+- static architecture/config/source contract checks;
+- no data, checkpoint, pretrained model, or GPU run was performed.
+
+### NSCC required
+
+- actual dependency installation and CUDA compatibility;
+- metadata and full-file dataset validation;
+- DataLoader sample load;
+- CLIP/MMCLIP initialization and synthetic forward;
+- released checkpoint key compatibility and official evaluation;
+- batch-512 memory feasibility and full baseline training.
+
+### Unconfirmed or unavailable
+
+- exact original environment lock and hardware/runtime details beyond the paper's H100 statement;
+- immutable Table 6 per-row configs, logs, random seeds beyond public defaults, and checkpoints;
+- official checksum for the released checkpoint and metadata CSVs;
+- whether every paper run used the public code's default GPS initialization;
+- repeated-seed variance and statistical significance of Table 6 differences;
+- absence of any private preprocessing beyond the released dataset artifacts cannot be proven solely from public files.
+
+## 13. Difference from the official implementation
+
+This repository does **not** change MMCLIP architecture, losses, metrics, or evaluation definitions. It adds only:
+
+- fixed-revision source acquisition;
+- external path and storage controls;
+- Table 6 reconstruction templates;
+- metadata/file-layout validation;
+- model-contract smoke testing;
+- wrappers for official train/evaluation entry points;
+- explicit evidence and reproducibility boundaries.
+
+Any future compatibility patch must be stored separately, justified against a concrete failing environment, and rechecked against the unmodified pinned source.

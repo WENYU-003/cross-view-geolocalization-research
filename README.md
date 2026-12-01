@@ -33,7 +33,7 @@ A major focus of my current work is understanding how **retrieval, feature repre
 | **AnyVisLoc** | UAV visual localization under low-altitude multi-view observation | Reproduced |
 | **UniGeoRS / CAME** | Unified tri-view geo-localization and cross-view matching enhancement | Studied |
 | **GAGeo** | Geometry-aware cross-view geo-localization | Reproduction in progress |
-| **[MMLANDMARKS](https://arxiv.org/abs/2512.17492v2)** | Multimodal Cross-View Geospatial Understanding | Full paper reading completed; reproduction not started |
+| **[MMLANDMARKS](https://arxiv.org/abs/2512.17492v2)** | Multimodal Cross-View Geospatial Understanding | Official-resource audit completed; baseline deployment prepared |
 | **Wrivinder** | SfM + 3DGS based ground-to-satellite geo-localization | Studied |
 | **PiLoT** | Neural pixel-to-3D registration for UAV geo-localization | Studied |
 
@@ -50,6 +50,8 @@ MMLANDMARKS studies instance-level geospatial understanding across four modaliti
 - Limitation 2: not determined.
 - New method design: not started.
 - Detailed Chinese reading notes: [`papers/mmlandmarks.md`](papers/mmlandmarks.md).
+- Reproduction feasibility audit: [`notes/mmlandmarks_related_work/`](notes/mmlandmarks_related_work/).
+- Baseline deployment and smoke-test entry points: [`reproductions/mmlandmarks/`](reproductions/mmlandmarks/).
 
 ### Feature Matching & 3D Vision
 
@@ -111,9 +113,23 @@ Start here:
 
 ### 2. GAGeo / CMA-Loc
 
-The next active research line returns to GAGeo/CMA-Loc from its existing reproduction results and per-sample failure evidence. UAV-AVL hypotheses must not be transferred into GAGeo without independent support.
+The existing GAGeo/CMA-Loc reproduction results and per-sample failure evidence remain preserved. Active baseline preparation has moved to the MMLandmarks multimodal cross-view line; hypotheses must not be transferred between these projects without independent support.
 
 Existing record: [GAGeo reproduction](reproductions/gageo/README.md).
+
+### 3. MMLandmarks / MMCLIP
+
+**Status: Conditional GO for NSCC baseline verification**
+
+The official paper, project page, dataset archive, training/evaluation code, and released checkpoint have been audited. The repository now records pinned official revisions, Table 6 configuration templates, external storage rules, and NSCC-ready download, validation, training, evaluation, and smoke-test commands.
+
+No local dataset, checkpoint, pretrained model, or GPU experiment was downloaded or run. Paper-reported metrics remain distinct from future locally reproduced results.
+
+Start here:
+
+- [MMLandmarks reproduction guide](reproductions/mmlandmarks/README.md)
+- [Chinese feasibility audit](notes/mmlandmarks_related_work/00_reproduction_feasibility_audit.md)
+- [Cross-paper supervision question](notes/mmlandmarks_related_work/01_cross_paper_supervision_question.md)
 
 ---
 

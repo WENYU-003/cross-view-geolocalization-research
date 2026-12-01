@@ -1,0 +1,3 @@
+# The official code imports `yaml`, but PyYAML is absent from its requirements.txt.
+# Install this after installing the pinned official package.
+PyYAML>=6.0,<7

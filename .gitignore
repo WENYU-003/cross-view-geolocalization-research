@@ -14,3 +14,24 @@ Scene*_RGB_Audit_*/
 *.pth
 *.pt
 *.ckpt
+*.safetensors
+pytorch_model*.bin
+
+# Accidental root-local MMLandmarks storage
+/MMLandmarks/
+/mmlandmarks-official/
+/mmlandmarks-checkpoints/
+/mmlandmarks-outputs/
+/huggingface-cache/
+
+# MMLandmarks external data, official source checkouts, caches, and run outputs
+reproductions/mmlandmarks/.env
+reproductions/mmlandmarks/data/
+reproductions/mmlandmarks/checkpoints/
+reproductions/mmlandmarks/cache/
+reproductions/mmlandmarks/outputs/
+reproductions/mmlandmarks/official/
+reproductions/mmlandmarks/**/*.tar
+reproductions/mmlandmarks/**/*.tar.*
+reproductions/mmlandmarks/**/*.zip
+reproductions/mmlandmarks/**/__pycache__/

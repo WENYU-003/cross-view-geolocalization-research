@@ -1,0 +1,26 @@
+# Configuration stated by the official README for the released 3.2 GB checkpoint.
+# This checkpoint is not asserted to be an exact Table 6 paper run.
+modalities: GSTC
+subset: false
+backbone: openai/clip-vit-large-patch14-336
+output_dim: 512
+cache_dir: null
+data_root: null
+output_dir: null
+loss: complete
+text_sampling: first
+last_sat_only: false
+outdoor_only: false
+img_size: 336
+n_val: 1024
+dataset_seed: 42
+epochs: 20
+batch_size: 512
+batch_size_eval: 128
+lr: 0.0001
+weight_decay: 0.0005
+clip_grad: 100.0
+seed: 1
+num_workers: 4
+wandb: false
+wandb_project: MMLandmarks

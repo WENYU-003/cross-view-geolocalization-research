@@ -1,0 +1,21 @@
+# MMLandmarks 相关研究索引
+
+当前阶段是官方资源审查与 Baseline 部署准备，不是方法设计或机制结论阶段。
+
+## 当前决策
+
+- 复现可行性：**CONDITIONAL GO**。
+- 官方代码、数据归档和 checkpoint 已公开。
+- 本地已完成静态审查与轻量检查。
+- 数据、权重、DataLoader、模型 forward、checkpoint 评估和训练仍需在 NSCC 验证。
+- GeoBridge × MMLandmarks 的监督迁移问题仍是候选研究问题，不是已确认 Limitation。
+
+## 文档
+
+- [`00_reproduction_feasibility_audit.md`](00_reproduction_feasibility_audit.md)：官方论文、代码、数据、许可证、checkpoint、Table 6 和阻塞项审查。
+- [`01_cross_paper_supervision_question.md`](01_cross_paper_supervision_question.md)：跨论文证据、竞争假设、首轮 Baseline 实验边界与停止条件。
+- [`../../reproductions/mmlandmarks/README.md`](../../reproductions/mmlandmarks/README.md)：NSCC 部署、下载、检查、Smoke Test、评估和训练入口。
+
+## 证据边界
+
+本文档中的论文数值均标为论文报告证据。只有在 NSCC 保存命令、环境、配置、checkpoint 身份、样本数、日志和结果后，才能提升为本项目复现证据。
