@@ -35,3 +35,5 @@ reproductions/mmlandmarks/**/*.tar
 reproductions/mmlandmarks/**/*.tar.*
 reproductions/mmlandmarks/**/*.zip
 reproductions/mmlandmarks/**/__pycache__/
+reproductions/mmlandmarks/**/.mml-download/
+reproductions/mmlandmarks/**/*.part

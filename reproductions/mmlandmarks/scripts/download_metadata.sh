@@ -3,13 +3,15 @@ set -euo pipefail
 
 : "${DATA_ROOT:?Set DATA_ROOT to the external MMLandmarks dataset directory.}"
 
-BASE_URL="https://archive.compute.dtu.dk/downloads/public/projects/MMLandmarks"
+BASE_URL="${MML_BASE_URL:-https://archive.compute.dtu.dk/files/public/projects/MMLandmarks}"
 
 download() {
     local relative_path="$1"
     local destination="$DATA_ROOT/$relative_path"
     mkdir -p "$(dirname "$destination")"
-    curl --fail --location --retry 3 --output "$destination.part" \
+    curl --fail --location --retry 4 --retry-delay 5 \
+        --connect-timeout 30 --speed-limit 1024 --speed-time 180 \
+        --output "$destination.part" \
         "$BASE_URL/$relative_path"
     mv "$destination.part" "$destination"
     printf 'Downloaded metadata: %s\n' "$destination"

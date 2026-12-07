@@ -97,6 +97,8 @@ reproductions/mmlandmarks/
 ├── README.md
 ├── env.example
 ├── requirements-compat.txt
+├── pbs/
+│   └── download_mmlandmarks_cpu.pbs
 ├── configs/
 │   ├── released_checkpoint_gstc_first.yaml
 │   ├── table6_gs.yaml
@@ -104,17 +106,22 @@ reproductions/mmlandmarks/
 │   ├── table6_gst_random.yaml
 │   ├── table6_gstc_ground_centric.yaml
 │   └── table6_gstc_random.yaml
-└── scripts/
-    ├── check_dataset_layout.py
-    ├── download_checkpoint.sh
-    ├── download_dataset.sh
-    ├── download_metadata.sh
-    ├── fetch_official_sources.sh
-    ├── run_eval.sh
-    ├── run_train.sh
-    ├── smoke_dataloader.py
-    ├── smoke_model_forward.py
-    └── verify_official_source.py
+├── scripts/
+│   ├── check_dataset_layout.py
+│   ├── download_checkpoint.sh
+│   ├── download_dataset.sh
+│   ├── download_shards.sh
+│   ├── download_metadata.sh
+│   ├── deploy_data_tools.sh
+│   ├── fetch_official_sources.sh
+│   ├── run_eval.sh
+│   ├── run_train.sh
+│   ├── smoke_dataloader.py
+│   ├── smoke_model_forward.py
+│   ├── verify_dataset_download.py
+│   └── verify_official_source.py
+└── tests/
+    └── test_download_shards.sh
 ```
 
 ## 6. External paths and storage policy
@@ -123,6 +130,7 @@ Set all large paths outside the Git checkout:
 
 ```bash
 export RESEARCH_ROOT=/external/path/cross-view-geolocalization-research
+export PAPER4_ROOT=/external/path/paper4_MMLandmarks
 export OFFICIAL_ROOT=/external/path/mmlandmarks-official
 export OFFICIAL_CODE_ROOT="$OFFICIAL_ROOT/mml-codebase"
 export OFFICIAL_DATA_REPO="$OFFICIAL_ROOT/mmlandmarks"
@@ -143,7 +151,7 @@ Fresh checkout:
 ```bash
 git clone https://github.com/WENYU-003/cross-view-geolocalization-research.git
 cd cross-view-geolocalization-research
-git switch --track origin/research/mmlandmarks-baseline-reproduction
+git switch --track origin/research/mmlandmarks-data-download
 git status --short --branch
 ```
 
@@ -152,9 +160,9 @@ Existing clean checkout:
 ```bash
 cd /path/to/cross-view-geolocalization-research
 git fetch --prune origin
-git switch research/mmlandmarks-baseline-reproduction 2>/dev/null || \
-  git switch --track origin/research/mmlandmarks-baseline-reproduction
-git pull --ff-only origin research/mmlandmarks-baseline-reproduction
+git switch research/mmlandmarks-data-download 2>/dev/null || \
+  git switch --track origin/research/mmlandmarks-data-download
+git pull --ff-only origin research/mmlandmarks-data-download
 git status --short --branch
 ```
 
@@ -187,34 +195,84 @@ python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda
 
 ## 8. Data and checkpoint preparation
 
+The official downloader at the pinned data-tool commit uses the retired
+`/downloads/public/...` archive route. The independent compatibility downloader
+in this repository uses the confirmed `/files/public/...` route and does not
+modify the official checkout. Its fixed official manifest contains exactly 496
+shards: Query 15, Index 200, and Train 281.
+
+For the confirmed NSCC layout, use:
+
+```bash
+export RESEARCH_ROOT="$HOME/CVPR2027/cross-view-geolocalization-research"
+export PAPER4_ROOT="$HOME/CVPR2027/paper4_MMLandmarks"
+export DATA_ROOT="$HOME/scratch/datasets/MMLandmarks"
+export CHECKPOINT_ROOT="$PAPER4_ROOT/checkpoints"
+export CACHE_ROOT="$PAPER4_ROOT/cache"
+export OUTPUT_ROOT="$PAPER4_ROOT/outputs"
+```
+
+Deploy only the maintained wrappers into the runtime workspace. This verifies
+the official data-tool checkout is still at `25c3ba9` and does not move or edit
+either official repository:
+
+```bash
+export PAPER4_ROOT="$HOME/CVPR2027/paper4_MMLandmarks"
+bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/deploy_data_tools.sh"
+```
+
 Metadata first:
 
 ```bash
-bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_metadata.sh"
-python "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/check_dataset_layout.py" \
+bash "$PAPER4_ROOT/scripts/download_metadata.sh"
+python "$PAPER4_ROOT/scripts/check_dataset_layout.py" \
   --data-root "$DATA_ROOT"
 ```
 
 The metadata-only check validates public CSV row and expanded-item counts. It does not prove image availability.
 
-Download image/text shards only after storage is confirmed. The wrapper calls the pinned official downloader and keeps the destination external:
+Download image/text shards only after Scratch quota is confirmed. The default
+six workers can be reduced with `MML_PARALLEL`. `all` always executes Query,
+Index, then Train; every rerun skips committed shards and resumes `.part` files:
 
 ```bash
-bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_dataset.sh" train
-bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_dataset.sh" query
-bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_dataset.sh" index
+export MML_PARALLEL=6
+bash "$PAPER4_ROOT/scripts/download_dataset.sh" all
 
-python "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/check_dataset_layout.py" \
+python "$PAPER4_ROOT/scripts/verify_dataset_download.py" \
+  --data-root "$DATA_ROOT" \
+  --plan all
+
+python "$PAPER4_ROOT/scripts/check_dataset_layout.py" \
   --data-root "$DATA_ROOT" \
   --verify-files
 ```
 
-The official TAR shards have MD5 files and the official downloader verifies each shard before extraction. Metadata CSVs and the released checkpoint do not have author-published checksums in the inspected archive.
+The downloader writes transfer state, completion markers, and timestamped logs
+only below `$DATA_ROOT/.mml-download/`. A marker is atomically written only after
+the official MD5 matches and both TAR validation and extraction succeed. On an
+extraction error the archive remains for diagnosis. With the default
+`MML_KEEP_ARCHIVES=0`, a verified TAR is removed only after marker commit.
+
+For a resumable CPU PBS job, copy the template as described above and submit one
+stage at a time. The template deliberately contains no project, queue, or email:
+
+```bash
+cd "$PAPER4_ROOT"
+qsub -v PAPER4_ROOT="$PAPER4_ROOT",DATA_ROOT="$DATA_ROOT",MML_PLAN=query,MML_PARALLEL=6 \
+  scripts/download_mmlandmarks_cpu.pbs
+# After Query verifies, repeat with MML_PLAN=index, then MML_PLAN=train.
+```
+
+If PBS walltime expires, resubmit the same command. Completed markers are
+skipped and incomplete `.part` transfers resume. The official TAR shards have
+author-published MD5 files; metadata CSVs and the released checkpoint do not
+have author-published checksums in the inspected archive.
 
 Checkpoint:
 
 ```bash
-bash "$RESEARCH_ROOT/reproductions/mmlandmarks/scripts/download_checkpoint.sh"
+bash "$PAPER4_ROOT/scripts/download_checkpoint.sh"
 ```
 
 The script records a local SHA-256 after transfer. That hash is useful for repeat transfers within this project, but it is not an author-verified checksum.
@@ -274,7 +332,7 @@ The required success conditions are finite `[B, 512]` outputs for G/S/T/C, finit
 
 ## 10. Official checkpoint evaluation
 
-Use a small scheduler allocation only after recording the real NSCC GPU and memory. No scheduler template is committed because the active NSCC scheduler/queue has not been verified.
+Use a small scheduler allocation only after recording the real NSCC GPU and memory. The committed PBS template is CPU-only and applies only to data download; no GPU queue or training scheduler settings are assumed.
 
 ```bash
 export CHECKPOINT_RUN_ID=125849_GSTC_textfirst_losscomplete_bs512_lr0.0001_ep20
@@ -332,6 +390,8 @@ The paper used one NVIDIA H100 and batch size 512. The available NSCC GPU model/
 - pinned Git commit identities and clean official checkouts;
 - Python syntax compilation for the official code;
 - shell syntax for the official downloader and our wrappers;
+- mocked download recovery tests covering marker skip, corrupt partial recovery,
+  invalid TAR retention, and parallel failure propagation;
 - static architecture/config/source contract checks;
 - no data, checkpoint, pretrained model, or GPU run was performed.
 
@@ -363,6 +423,7 @@ This repository does **not** change MMCLIP architecture, losses, metrics, or eva
 - metadata/file-layout validation;
 - model-contract smoke testing;
 - wrappers for official train/evaluation entry points;
+- a corrected-URL, resumable, MD5-gated shard downloader and PBS CPU template;
 - explicit evidence and reproducibility boundaries.
 
 Any future compatibility patch must be stored separately, justified against a concrete failing environment, and rechecked against the unmodified pinned source.

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+#PBS -N mml-data
+#PBS -l select=1:ncpus=6:mem=8gb
+#PBS -l walltime=23:30:00
+#PBS -j oe
+
+# Portable CPU-only PBS template. Add the NSCC project/account and queue at
+# submission time if required; neither is assumed here.
+set -Eeuo pipefail
+
+PAPER4_ROOT="${PAPER4_ROOT:-${PBS_O_WORKDIR:-}}"
+: "${PAPER4_ROOT:?Export PAPER4_ROOT or submit from paper4_MMLandmarks.}"
+: "${DATA_ROOT:?Export DATA_ROOT to the Scratch MMLandmarks directory.}"
+
+case "$DATA_ROOT" in
+    /*) ;;
+    *) echo "ERROR: DATA_ROOT must be absolute" >&2; exit 2 ;;
+esac
+
+cd "$PAPER4_ROOT"
+export MML_PARALLEL="${MML_PARALLEL:-6}"
+plan="${MML_PLAN:-query}"
+
+echo "Started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "Host: $(hostname)"
+echo "PAPER4_ROOT=$PAPER4_ROOT"
+echo "DATA_ROOT=$DATA_ROOT"
+echo "MML_PLAN=$plan"
+echo "MML_PARALLEL=$MML_PARALLEL"
+
+bash "$PAPER4_ROOT/scripts/download_dataset.sh" "$plan"
+
+echo "Finished: $(date -u +%Y-%m-%dT%H:%M:%SZ)"

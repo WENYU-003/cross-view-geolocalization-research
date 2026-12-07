@@ -1,39 +1,29 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
-: "${DATA_ROOT:?Set DATA_ROOT to the external MMLandmarks dataset directory.}"
-: "${OFFICIAL_DATA_REPO:?Set OFFICIAL_DATA_REPO to the pinned official mmlandmarks checkout.}"
+# Orchestrates the independent resilient shard downloader. The official source
+# remains an unmodified reference; see notes/mmlandmarks_related_work/02_*.md.
 
-OFFICIAL_DATA_COMMIT="25c3ba99f7507942b563338b615560591c354d0d"
-split="${1:?Usage: download_dataset.sh <train|query|index> [ground|satellite|text] [n_shards]}"
-modality="${2:-}"
-n_shards="${3:-}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+plan="${1:-all}"
 
-test "$(git -C "$OFFICIAL_DATA_REPO" rev-parse HEAD)" = "$OFFICIAL_DATA_COMMIT"
-test -f "$OFFICIAL_DATA_REPO/mml-download.sh"
-
-case "$split" in
-    train|query|index) ;;
-    *) echo "ERROR: unsupported split: $split" >&2; exit 2 ;;
+case "$plan" in
+    query|index|train)
+        splits=("$plan")
+        ;;
+    all)
+        # Prepare the smaller evaluation sets before the much larger train set.
+        splits=(query index train)
+        ;;
+    *)
+        echo "Usage: $0 [query|index|train|all]" >&2
+        exit 2
+        ;;
 esac
 
-mkdir -p "$DATA_ROOT/$split"
-args=("$split")
-if [[ -n "$modality" ]]; then
-    args+=("$modality")
-fi
-if [[ -n "$n_shards" ]]; then
-    args+=("$n_shards")
-fi
+for split in "${splits[@]}"; do
+    bash "$SCRIPT_DIR/download_shards.sh" "$split"
+done
 
-(
-    cd "$DATA_ROOT/$split"
-    bash "$OFFICIAL_DATA_REPO/mml-download.sh" "${args[@]}"
-)
-
-if find "$DATA_ROOT/$split" -type f \( -name '*.tar' -o -name 'md5.*.txt' \) -print -quit | grep -q .; then
-    echo "ERROR: archive/checksum remnants found; at least one official download may be incomplete." >&2
-    exit 1
-fi
-
-echo "Download command finished. Run check_dataset_layout.py --verify-files before training."
+echo "Requested download plan completed: ${splits[*]}"
+echo "Run verify_dataset_download.py --data-root \"$DATA_ROOT\" --plan all after all 496 shards are complete."
