@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#PBS -N mml-netbench
+#PBS -l select=1:ncpus=6:mem=4gb
+#PBS -l walltime=00:30:00
+#PBS -j oe
+
+set -Eeuo pipefail
+
+PAPER4_ROOT="${PAPER4_ROOT:-${PBS_O_WORKDIR:-}}"
+: "${PAPER4_ROOT:?Export PAPER4_ROOT or submit from paper4_MMLandmarks.}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-$PAPER4_ROOT/outputs}"
+: "${DATA_ROOT:?Export DATA_ROOT to the Scratch MMLandmarks directory.}"
+
+sample_bytes="${MML_BENCH_SAMPLE_BYTES:-8388608}"
+aria2_connections="${MML_BENCH_ARIA2_CONNECTIONS:-4}"
+max_seconds="${MML_BENCH_MAX_SECONDS:-180}"
+
+cd "$PAPER4_ROOT"
+python3 "$PAPER4_ROOT/scripts/benchmark_download.py" \
+    --output-root "$OUTPUT_ROOT/download_benchmarks" \
+    --scratch-root "$DATA_ROOT" \
+    --sample-bytes "$sample_bytes" \
+    --parallel-levels 3 6 \
+    --aria2-connections "$aria2_connections" \
+    --max-seconds "$max_seconds"

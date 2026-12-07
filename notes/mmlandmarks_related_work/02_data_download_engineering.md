@@ -55,6 +55,8 @@
 - 每批显式等待并检查每个 worker PID；任何 worker 失败都会使 modality、split 和作业整体失败。
 - 日志写入 `$DATA_ROOT/.mml-download/logs/`；marker 和下载缓存分别写入同一状态目录下。
 - `download_dataset.sh all` 固定按 Query、Index、Train 调用。
+- 正式并发默认值已在性能测试模块加入后调整为保守的curl三分片；只有NSCC测速报告支持时
+  才提升到六分片或切换到aria2。
 
 marker 表示“该 TAR 在此 DATA_ROOT 上通过官方 MD5 且解压命令成功”，不等价于对每个
 CSV 引用文件的逐一验证。完整下载后还必须依次运行：
@@ -89,10 +91,11 @@ bash reproductions/mmlandmarks/tests/test_download_shards.sh
 1. 小型有效 TAR 完成下载、官方格式 MD5 校验、解压和 marker 写入。
 2. 重新运行跳过已完成分片。
 3. 已完整传输但尚未来得及校验的 `.part` 可直接复用，不会产生无效 Range 请求。
-4. 人工损坏的 `.part` 触发 MD5 不匹配，清理后第二次 attempt 成功。
-5. 内容不是 TAR 但 MD5 匹配的文件被拒绝；不写 marker，并保留压缩包。
-6. 两个并行 worker 中一个下载失败时，成功 shard 可提交 marker，但整体命令正确返回非零。
-7. 构造完整的 15 个 Query marker 后，官方 manifest 与 marker 字段校验通过。
+4. 使用本地伪aria2传输后，仍必须经过相同MD5、解压和marker门控。
+5. 人工损坏的 `.part` 触发 MD5 不匹配，清理后第二次 attempt 成功。
+6. 内容不是 TAR 但 MD5 匹配的文件被拒绝；不写 marker，并保留压缩包。
+7. 两个并行 worker 中一个下载失败时，成功 shard 可提交 marker，但整体命令正确返回非零。
+8. 构造完整的 15 个 Query marker 后，官方 manifest 与 marker 字段校验通过。
 
 此外已通过 Bash 语法检查、Python 编译检查和 `git diff --check`。这些结果只验证下载器控制流，
 不代表真实 DTU 网络传输、NSCC Scratch 性能、完整 496 分片或数据内容已经验证。
@@ -112,6 +115,6 @@ bash reproductions/mmlandmarks/tests/test_download_shards.sh
 
 - 新 URL 对所有 496 个 TAR 和 MD5 文件持续可用，而不只是已检查的 metadata/checkpoint。
 - NSCC curl 版本是否支持 `--retry-all-errors`。
-- 六路并发对归档服务器和 Scratch 的实际吞吐是否合适；如有压力应降至 3–4。
+- 三路与六路并发对归档服务器和 Scratch 的实际吞吐差异；必须先执行小流量测速再选择。
 - PBS 站点要求的 account/project、queue 和资源语法；模板故意不猜测这些值。
 - 完整 marker 检查及 CSV 到文件的全量一致性检查。

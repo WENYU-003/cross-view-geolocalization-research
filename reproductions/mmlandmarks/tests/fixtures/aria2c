@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+destination_dir=""
+output_name=""
+url=""
+for argument in "$@"; do
+    case "$argument" in
+        --dir=*) destination_dir="${argument#--dir=}" ;;
+        --out=*) output_name="${argument#--out=}" ;;
+        file://*) url="$argument" ;;
+    esac
+done
+
+test -n "$destination_dir"
+test -n "$output_name"
+test -n "$url"
+cp "${url#file://}" "$destination_dir/$output_name"

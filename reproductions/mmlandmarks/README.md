@@ -98,6 +98,7 @@ reproductions/mmlandmarks/
 ├── env.example
 ├── requirements-compat.txt
 ├── pbs/
+│   ├── benchmark_mmlandmarks_download.pbs
 │   └── download_mmlandmarks_cpu.pbs
 ├── configs/
 │   ├── released_checkpoint_gstc_first.yaml
@@ -108,6 +109,7 @@ reproductions/mmlandmarks/
 │   └── table6_gstc_random.yaml
 ├── scripts/
 │   ├── check_dataset_layout.py
+│   ├── benchmark_download.py
 │   ├── download_checkpoint.sh
 │   ├── download_dataset.sh
 │   ├── download_shards.sh
@@ -121,6 +123,7 @@ reproductions/mmlandmarks/
 │   ├── verify_dataset_download.py
 │   └── verify_official_source.py
 └── tests/
+    ├── test_download_benchmark.py
     └── test_download_shards.sh
 ```
 
@@ -231,12 +234,14 @@ python "$PAPER4_ROOT/scripts/check_dataset_layout.py" \
 
 The metadata-only check validates public CSV row and expanded-item counts. It does not prove image availability.
 
-Download image/text shards only after Scratch quota is confirmed. The default
-six workers can be reduced with `MML_PARALLEL`. `all` always executes Query,
+Download image/text shards only after Scratch quota is confirmed. Start with
+three curl workers unless the bounded NSCC benchmark supports another setting.
+`all` always executes Query,
 Index, then Train; every rerun skips committed shards and resumes `.part` files:
 
 ```bash
-export MML_PARALLEL=6
+export MML_TRANSFER_BACKEND=curl
+export MML_PARALLEL=3
 bash "$PAPER4_ROOT/scripts/download_dataset.sh" all
 
 python "$PAPER4_ROOT/scripts/verify_dataset_download.py" \
@@ -259,7 +264,7 @@ stage at a time. The template deliberately contains no project, queue, or email:
 
 ```bash
 cd "$PAPER4_ROOT"
-qsub -v PAPER4_ROOT="$PAPER4_ROOT",DATA_ROOT="$DATA_ROOT",MML_PLAN=query,MML_PARALLEL=6 \
+qsub -v PAPER4_ROOT="$PAPER4_ROOT",DATA_ROOT="$DATA_ROOT",MML_PLAN=query,MML_TRANSFER_BACKEND=curl,MML_PARALLEL=3 \
   scripts/download_mmlandmarks_cpu.pbs
 # After Query verifies, repeat with MML_PLAN=index, then MML_PLAN=train.
 ```
@@ -268,6 +273,46 @@ If PBS walltime expires, resubmit the same command. Completed markers are
 skipped and incomplete `.part` transfers resume. The official TAR shards have
 author-published MD5 files; metadata CSVs and the released checkpoint do not
 have author-published checksums in the inspected archive.
+
+### 8.1 Bounded NSCC download benchmark
+
+Before the full dataset, run the CPU-only benchmark. By default it requests
+8 MiB from each transfer: curl single connection, three parallel shards, six
+parallel shards, plus one complete Query/Text shard (officially about 7 MiB)
+with four aria2 connections. The aria2 test is refused unless a 1-byte Range
+probe reports a total size no larger than 64 MiB.
+
+```bash
+cd "$PAPER4_ROOT"
+qsub -v PAPER4_ROOT="$PAPER4_ROOT",OUTPUT_ROOT="$OUTPUT_ROOT",DATA_ROOT="$DATA_ROOT",MML_BENCH_SAMPLE_BYTES=8388608,MML_BENCH_ARIA2_CONNECTIONS=4 \
+  scripts/benchmark_mmlandmarks_download.pbs
+```
+
+Temporary sample bytes exist only below `$DATA_ROOT/.mml-download/benchmark-samples/`
+and are deleted at the end of the run. Each run writes `transfers.csv`,
+`report.json`, available aria2 logs, and
+`recommended.env` below `$OUTPUT_ROOT/download_benchmarks/<UTC timestamp>/`.
+The recommendation policy does not simply select the largest concurrency:
+
+- three curl shards require at least 15% improvement over single curl;
+- six require zero failures and at least 20% improvement over stable three;
+- aria2 requires zero failures, confirmed Range support, and at least 20%
+  improvement over the best stable curl mode;
+- an aria2 recommendation uses one shard at a time so connections are not
+  multiplied across concurrent shards.
+
+Review the report, then load only the three `MML_*` settings:
+
+```bash
+cat "$OUTPUT_ROOT/download_benchmarks/<run-id>/recommended.env"
+set -a
+source "$OUTPUT_ROOT/download_benchmarks/<run-id>/recommended.env"
+set +a
+```
+
+`download_shards.sh` supports both selected backends while retaining the same
+official MD5, TAR validation, extraction-status and atomic marker gates. Curl
+parallelism is capped at six; total aria2 connections are capped at eight.
 
 Checkpoint:
 

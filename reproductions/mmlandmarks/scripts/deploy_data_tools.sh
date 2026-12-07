@@ -33,6 +33,7 @@ for file in \
     download_shards.sh \
     download_metadata.sh \
     download_checkpoint.sh \
+    benchmark_download.py \
     verify_dataset_download.py \
     check_dataset_layout.py
 do
@@ -40,6 +41,8 @@ do
 done
 install -m 0644 "$REPRO_ROOT/pbs/download_mmlandmarks_cpu.pbs" \
     "$PAPER4_ROOT/scripts/download_mmlandmarks_cpu.pbs"
+install -m 0644 "$REPRO_ROOT/pbs/benchmark_mmlandmarks_download.pbs" \
+    "$PAPER4_ROOT/scripts/benchmark_mmlandmarks_download.pbs"
 
 echo "Installed MMLandmarks data tools into $PAPER4_ROOT/scripts"
 echo "No data, checkpoint, model source, or configuration file was moved."

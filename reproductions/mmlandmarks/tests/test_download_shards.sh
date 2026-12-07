@@ -40,12 +40,15 @@ run_downloader() {
         DATA_ROOT="$DATA_ROOT" \
         MML_BASE_URL="file://$FIXTURE_ROOT" \
         MML_PARALLEL="${MML_PARALLEL:-2}" \
+        MML_TRANSFER_BACKEND="${MML_TRANSFER_BACKEND:-curl}" \
+        MML_ARIA2_CONNECTIONS="${MML_ARIA2_CONNECTIONS:-4}" \
         MML_CURL_RETRIES=1 \
         MML_SHARD_ATTEMPTS="${MML_SHARD_ATTEMPTS:-2}" \
         MML_CONNECT_TIMEOUT=2 \
         MML_LOW_SPEED_LIMIT=1 \
         MML_LOW_SPEED_TIME=2 \
         MML_ALLOW_SHARD_OVERRIDE=1 \
+        PATH="${MML_TEST_PATH:-$PATH}" \
         bash "$DOWNLOADER" query text "$1"
 }
 
@@ -74,13 +77,23 @@ assert_file "$DATA_ROOT/.mml-download/markers/query/text/images_000.complete"
 grep -q 'existing partial is already complete and MD5-valid' \
     "$DATA_ROOT/.mml-download/logs/"*.log
 
-echo "TEST 4: corrupt partial is discarded and clean retry succeeds"
+echo "TEST 4: optional aria2 backend keeps the same integrity gates"
+rm -f "$DATA_ROOT/.mml-download/markers/query/text/images_000.complete"
+MML_TRANSFER_BACKEND=aria2 \
+MML_PARALLEL=1 \
+MML_TEST_PATH="$SCRIPT_DIR/fixtures:$PATH" \
+    run_downloader 1
+assert_file "$DATA_ROOT/.mml-download/markers/query/text/images_000.complete"
+grep -q 'transfer_backend=aria2' \
+    "$DATA_ROOT/.mml-download/markers/query/text/images_000.complete"
+
+echo "TEST 5: corrupt partial is discarded and clean retry succeeds"
 rm -f "$DATA_ROOT/.mml-download/markers/query/text/images_000.complete"
 printf 'corrupt-prefix' >"$DATA_ROOT/.mml-download/archives/query/text/images_000.tar.part"
 run_downloader 1
 assert_file "$DATA_ROOT/.mml-download/markers/query/text/images_000.complete"
 
-echo "TEST 5: matching MD5 for an invalid TAR fails extraction and retains archive"
+echo "TEST 6: matching MD5 for an invalid TAR fails extraction and retains archive"
 rm -f "$DATA_ROOT/.mml-download/markers/query/text/images_000.complete"
 printf 'not-a-tar\n' >"$FIXTURE_ROOT/query/text/images_000.tar"
 printf '%s  images_000.tar\n' \
@@ -93,7 +106,7 @@ fi
 test ! -f "$DATA_ROOT/.mml-download/markers/query/text/images_000.complete"
 assert_file "$DATA_ROOT/.mml-download/archives/query/text/images_000.tar.part"
 
-echo "TEST 6: one failed parallel worker makes the whole command fail"
+echo "TEST 7: one failed parallel worker makes the whole command fail"
 rm -rf "$DATA_ROOT"
 make_valid_shard 0
 rm -f "$FIXTURE_ROOT/query/text/images_001.tar" \
@@ -105,7 +118,7 @@ fi
 assert_file "$DATA_ROOT/.mml-download/markers/query/text/images_000.complete"
 test ! -f "$DATA_ROOT/.mml-download/markers/query/text/images_001.complete"
 
-echo "TEST 7: official Query manifest verification succeeds only with all 15 markers"
+echo "TEST 8: official Query manifest verification succeeds only with all 15 markers"
 for spec in 'ground 4' 'satellite 10'; do
     set -- $spec
     modality="$1"

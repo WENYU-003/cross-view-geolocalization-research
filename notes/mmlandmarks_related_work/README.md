@@ -15,6 +15,7 @@
 - [`00_reproduction_feasibility_audit.md`](00_reproduction_feasibility_audit.md)：官方论文、代码、数据、许可证、checkpoint、Table 6 和阻塞项审查。
 - [`01_cross_paper_supervision_question.md`](01_cross_paper_supervision_question.md)：跨论文证据、竞争假设、首轮 Baseline 实验边界与停止条件。
 - [`02_data_download_engineering.md`](02_data_download_engineering.md)：官方分片下载脚本缺陷、兼容实现、恢复语义、PBS 模板与本地模拟测试。
+- [`03_download_performance_benchmark.md`](03_download_performance_benchmark.md)：NSCC 小流量测速协议、指标、并发保护和正式下载配置选择规则。
 - [`../../reproductions/mmlandmarks/README.md`](../../reproductions/mmlandmarks/README.md)：NSCC 部署、下载、检查、Smoke Test、评估和训练入口。
 
 ## 证据边界

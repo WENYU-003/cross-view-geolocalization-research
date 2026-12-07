@@ -11,13 +11,19 @@ DEFAULT_BASE_URL="https://archive.compute.dtu.dk/files/public/projects/MMLandmar
 : "${DATA_ROOT:?Set DATA_ROOT to the external MMLandmarks dataset directory.}"
 
 BASE_URL="${MML_BASE_URL:-$DEFAULT_BASE_URL}"
-PARALLEL="${MML_PARALLEL:-6}"
+TRANSFER_BACKEND="${MML_TRANSFER_BACKEND:-curl}"
+if [[ "$TRANSFER_BACKEND" == aria2 ]]; then
+    PARALLEL="${MML_PARALLEL:-1}"
+else
+    PARALLEL="${MML_PARALLEL:-3}"
+fi
 CURL_RETRIES="${MML_CURL_RETRIES:-4}"
 SHARD_ATTEMPTS="${MML_SHARD_ATTEMPTS:-2}"
 CONNECT_TIMEOUT="${MML_CONNECT_TIMEOUT:-30}"
 LOW_SPEED_LIMIT="${MML_LOW_SPEED_LIMIT:-1024}"
 LOW_SPEED_TIME="${MML_LOW_SPEED_TIME:-180}"
 KEEP_ARCHIVES="${MML_KEEP_ARCHIVES:-0}"
+ARIA2_CONNECTIONS="${MML_ARIA2_CONNECTIONS:-4}"
 
 usage() {
     cat <<'EOF'
@@ -26,13 +32,15 @@ Usage: download_shards.sh <query|index|train> [ground|satellite|text] [n_shards]
 Environment:
   DATA_ROOT             Required absolute destination directory.
   MML_BASE_URL          Archive root (defaults to the corrected official URL).
-  MML_PARALLEL          Concurrent shards (default: 6).
+  MML_PARALLEL          Concurrent shards (curl default: 3; aria2 default: 1).
   MML_CURL_RETRIES      curl retries per transfer (default: 4).
   MML_SHARD_ATTEMPTS    clean shard attempts after checksum failure (default: 2).
   MML_CONNECT_TIMEOUT   connection timeout in seconds (default: 30).
   MML_LOW_SPEED_LIMIT   stalled-transfer threshold in bytes/s (default: 1024).
   MML_LOW_SPEED_TIME    stalled-transfer window in seconds (default: 180).
   MML_KEEP_ARCHIVES     1 keeps verified TAR and MD5 files; default 0.
+  MML_TRANSFER_BACKEND  curl or aria2 (default: curl).
+  MML_ARIA2_CONNECTIONS Connections per shard for aria2 (default: 4, max: 8).
 
 The optional n_shards must equal the official count. A nonstandard count is
 accepted only with MML_ALLOW_SHARD_OVERRIDE=1, which is reserved for local tests.
@@ -53,15 +61,25 @@ case "$DATA_ROOT" in
     *) die "DATA_ROOT must be an absolute path: $DATA_ROOT" ;;
 esac
 
-for value_name in PARALLEL CURL_RETRIES SHARD_ATTEMPTS CONNECT_TIMEOUT LOW_SPEED_LIMIT LOW_SPEED_TIME; do
+for value_name in PARALLEL CURL_RETRIES SHARD_ATTEMPTS CONNECT_TIMEOUT LOW_SPEED_LIMIT LOW_SPEED_TIME ARIA2_CONNECTIONS; do
     value="${!value_name}"
     is_positive_integer "$value" || die "$value_name must be a positive integer (got: $value)"
 done
 [[ "$KEEP_ARCHIVES" == 0 || "$KEEP_ARCHIVES" == 1 ]] || die "MML_KEEP_ARCHIVES must be 0 or 1"
+[[ "$TRANSFER_BACKEND" == curl || "$TRANSFER_BACKEND" == aria2 ]] || die "MML_TRANSFER_BACKEND must be curl or aria2"
+(( ARIA2_CONNECTIONS <= 8 )) || die "MML_ARIA2_CONNECTIONS is capped at 8"
+(( PARALLEL <= 6 )) || die "MML_PARALLEL is capped at 6 to protect the official server"
+if [[ "$TRANSFER_BACKEND" == aria2 ]]; then
+    (( PARALLEL * ARIA2_CONNECTIONS <= 8 )) || \
+        die "aria2 total connections (parallel shards x connections) are capped at 8"
+fi
 
 for command_name in curl tar; do
     command -v "$command_name" >/dev/null 2>&1 || die "required command not found: $command_name"
 done
+if [[ "$TRANSFER_BACKEND" == aria2 ]]; then
+    command -v aria2c >/dev/null 2>&1 || die "aria2 backend selected but aria2c is not on PATH"
+fi
 if command -v md5sum >/dev/null 2>&1; then
     MD5_COMMAND=md5sum
 elif command -v md5 >/dev/null 2>&1; then
@@ -141,7 +159,7 @@ compute_md5() {
     fi
 }
 
-download_file() {
+download_with_curl() {
     local url="$1"
     local destination="$2"
     local resume="$3"
@@ -158,6 +176,31 @@ download_file() {
     curl "${args[@]}" --output "$destination" "$url"
 }
 
+download_tar() {
+    local url="$1"
+    local destination="$2"
+    if [[ "$TRANSFER_BACKEND" == curl ]]; then
+        download_with_curl "$url" "$destination" 1
+        return
+    fi
+    aria2c \
+        --allow-overwrite=true \
+        --auto-file-renaming=false \
+        --continue=true \
+        --file-allocation=none \
+        --max-connection-per-server="$ARIA2_CONNECTIONS" \
+        --split="$ARIA2_CONNECTIONS" \
+        --min-split-size=1M \
+        --connect-timeout="$CONNECT_TIMEOUT" \
+        --timeout="$LOW_SPEED_TIME" \
+        --lowest-speed-limit="$LOW_SPEED_LIMIT" \
+        --max-tries="$CURL_RETRIES" \
+        --retry-wait=5 \
+        --dir="$(dirname "$destination")" \
+        --out="$(basename "$destination")" \
+        "$url"
+}
+
 download_shard() {
     local modality="$1"
     local shard="$2"
@@ -170,7 +213,7 @@ download_shard() {
     local md5_path="$archive_dir/$md5_name"
     local marker="$marker_dir/images_${shard}.complete"
     local shard_url="$BASE_URL/$split/$modality"
-    local attempt md5_expected md5_computed marker_tmp final_archive curl_status
+    local attempt md5_expected md5_computed marker_tmp final_archive transfer_status
 
     mkdir -p "$destination" "$archive_dir" "$marker_dir"
 
@@ -183,7 +226,7 @@ download_shard() {
         log "[$split/$modality/$shard] attempt $attempt/$SHARD_ATTEMPTS"
 
         rm -f "$md5_path.part"
-        if ! download_file "$shard_url/$md5_name" "$md5_path.part" 0; then
+        if ! download_with_curl "$shard_url/$md5_name" "$md5_path.part" 0; then
             log "[$split/$modality/$shard] checksum download failed"
             continue
         fi
@@ -196,15 +239,15 @@ download_shard() {
 
         if [[ -s "$tar_part" && "$(compute_md5 "$tar_part")" == "$md5_expected" ]]; then
             log "[$split/$modality/$shard] existing partial is already complete and MD5-valid"
-        elif download_file "$shard_url/$tar_name" "$tar_part" 1; then
+        elif download_tar "$shard_url/$tar_name" "$tar_part"; then
             :
         else
-            curl_status=$?
-            if [[ "$curl_status" == 33 || "$curl_status" == 36 ]]; then
-                log "[$split/$modality/$shard] server rejected resume (curl $curl_status); discarding unusable partial before clean retry"
-                rm -f "$tar_part"
+            transfer_status=$?
+            if [[ "$TRANSFER_BACKEND" == curl && ( "$transfer_status" == 33 || "$transfer_status" == 36 ) ]]; then
+                log "[$split/$modality/$shard] server rejected resume (curl $transfer_status); discarding unusable partial before clean retry"
+                rm -f "$tar_part" "$tar_part.aria2"
             else
-                log "[$split/$modality/$shard] TAR transfer failed (curl $curl_status); resumable partial retained"
+                log "[$split/$modality/$shard] TAR transfer failed ($TRANSFER_BACKEND status $transfer_status); resumable partial retained"
             fi
             continue
         fi
@@ -212,7 +255,7 @@ download_shard() {
         md5_computed="$(compute_md5 "$tar_part")"
         if [[ "$md5_computed" != "$md5_expected" ]]; then
             log "[$split/$modality/$shard] MD5 mismatch expected=$md5_expected computed=$md5_computed; discarding corrupt partial before clean retry"
-            rm -f "$tar_part"
+            rm -f "$tar_part" "$tar_part.aria2"
             continue
         fi
 
@@ -232,6 +275,7 @@ download_shard() {
             printf 'modality=%s\n' "$modality"
             printf 'shard=%s\n' "$shard"
             printf 'md5=%s\n' "$md5_expected"
+            printf 'transfer_backend=%s\n' "$TRANSFER_BACKEND"
             printf 'completed_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         } >"$marker_tmp"
         mv "$marker_tmp" "$marker"
@@ -241,7 +285,7 @@ download_shard() {
             mv "$tar_part" "$final_archive"
             log "[$split/$modality/$shard] COMPLETE; verified archive retained at $final_archive"
         else
-            rm -f "$tar_part" "$md5_path"
+            rm -f "$tar_part" "$tar_part.aria2" "$md5_path"
             log "[$split/$modality/$shard] COMPLETE; verified archive removed after marker commit"
         fi
         return 0
@@ -263,7 +307,7 @@ run_modality() {
     if [[ -n "$requested_count" ]]; then
         count="$requested_count"
     fi
-    log "START split=$split modality=$modality shards=$count parallel=$PARALLEL base_url=$BASE_URL"
+    log "START split=$split modality=$modality shards=$count parallel=$PARALLEL backend=$TRANSFER_BACKEND aria2_connections=$ARIA2_CONNECTIONS base_url=$BASE_URL"
 
     for ((index = 0; index < count; index++)); do
         printf -v shard '%03d' "$index"

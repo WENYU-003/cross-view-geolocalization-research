@@ -18,7 +18,13 @@ case "$DATA_ROOT" in
 esac
 
 cd "$PAPER4_ROOT"
-export MML_PARALLEL="${MML_PARALLEL:-6}"
+export MML_TRANSFER_BACKEND="${MML_TRANSFER_BACKEND:-curl}"
+if [[ "$MML_TRANSFER_BACKEND" == aria2 ]]; then
+    export MML_PARALLEL="${MML_PARALLEL:-1}"
+else
+    export MML_PARALLEL="${MML_PARALLEL:-3}"
+fi
+export MML_ARIA2_CONNECTIONS="${MML_ARIA2_CONNECTIONS:-4}"
 plan="${MML_PLAN:-query}"
 
 echo "Started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -26,7 +32,9 @@ echo "Host: $(hostname)"
 echo "PAPER4_ROOT=$PAPER4_ROOT"
 echo "DATA_ROOT=$DATA_ROOT"
 echo "MML_PLAN=$plan"
+echo "MML_TRANSFER_BACKEND=$MML_TRANSFER_BACKEND"
 echo "MML_PARALLEL=$MML_PARALLEL"
+echo "MML_ARIA2_CONNECTIONS=$MML_ARIA2_CONNECTIONS"
 
 bash "$PAPER4_ROOT/scripts/download_dataset.sh" "$plan"
 
