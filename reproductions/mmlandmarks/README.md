@@ -10,7 +10,8 @@ Evidence labels used here:
 
 - **Source-confirmed:** verified in the pinned official repositories or official archive.
 - **Locally checked:** syntax/static checks run on the local Mac without data, weights, or pretrained models.
-- **NSCC required:** needs the real dataset, checkpoint, Hugging Face model cache, or GPU.
+- **NSCC-reported:** command output supplied from the active NSCC deployment; retain raw logs before promoting it to repository-artifact-confirmed evidence.
+- **NSCC required:** still needs a pending real-data or GPU check.
 - **Unconfirmed:** the public release does not provide enough evidence.
 
 No official source code is vendored here. The scripts clone fixed revisions into an external directory, which avoids nested Git repositories and keeps large resources outside this research repository.
@@ -124,6 +125,7 @@ reproductions/mmlandmarks/
 │   └── verify_official_source.py
 └── tests/
     ├── test_download_benchmark.py
+    ├── test_check_dataset_layout.py
     └── test_download_shards.sh
 ```
 
@@ -232,7 +234,12 @@ python "$PAPER4_ROOT/scripts/check_dataset_layout.py" \
   --data-root "$DATA_ROOT"
 ```
 
-The metadata-only check validates public CSV row and expanded-item counts. It does not prove image availability.
+The metadata-only check validates public CSV row/item counts, landmark ID
+uniqueness, full-train cross-modal ID alignment, and the outdoor Ground subset
+relationships. The outdoor subset is allowed to omit landmarks for which no
+outdoor Ground image remains; it must not add a landmark or reference an image
+outside that landmark's full Ground list. Metadata-only validation does not
+prove image availability.
 
 Download image/text shards only after Scratch quota is confirmed. Start with
 three curl workers unless the bounded NSCC benchmark supports another setting.
@@ -437,15 +444,31 @@ The paper used one NVIDIA H100 and batch size 512. The available NSCC GPU model/
 - shell syntax for the official downloader and our wrappers;
 - mocked download recovery tests covering marker skip, corrupt partial recovery,
   invalid TAR retention, and parallel failure propagation;
+- synthetic metadata tests covering a valid smaller outdoor subset, unknown and
+  duplicate landmark IDs, illegal image references, empty image lists, and
+  preservation of referenced-file checks;
 - static architecture/config/source contract checks;
 - no data, checkpoint, pretrained model, or GPU run was performed.
 
+### NSCC-reported completed
+
+- Query 15/15, Index 200/200, and Train 281/281 completion markers;
+- 496/496 total markers, zero partial transfer files, and download-state check passed;
+- official checkpoint download completed;
+- CLIP model and tokenizer downloaded and loaded with `CLIP_DOWNLOAD_OK`;
+- metadata inspection found full Ground 17,557 unique landmarks and the outdoor
+  subset 17,362 unique landmarks, with 195 removed, zero unexpected IDs, zero
+  empty subset rows, and 259,451 subset Ground references.
+
+These items are recorded from the NSCC output supplied on 2026-12-09. The full
+CSV-to-file validation has **not** passed yet: its previous run stopped on the
+old validator's incorrect equal-row assumption and must be rerun with this fix.
+
 ### NSCC required
 
-- actual dependency installation and CUDA compatibility;
-- metadata and full-file dataset validation;
+- fixed metadata-relationship check and complete `--verify-files` validation;
 - DataLoader sample load;
-- CLIP/MMCLIP initialization and synthetic forward;
+- MMCLIP initialization and synthetic forward;
 - released checkpoint key compatibility and official evaluation;
 - batch-512 memory feasibility and full baseline training.
 
